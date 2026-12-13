@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bullseye Rush v1.2</title>
+<meta name="claude:search" content="A fast 30-second target-shooting arcade game with Easy, Normal and Hard levels. Tap or click shrinking targets, hit the center for bonus points and build combos. Looks like a dark teal shooting gallery. Similar to aim trainers and whack-a-mole style games.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#0e2a2f;--ink:#f3efe0;--coral:#ff5a4e;--sun:#ffd23f;--mute:#7fa3a0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:"Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#app{position:relative;height:100%;max-width:720px;margin:0 auto}
+canvas{display:block;width:100%;height:100%}
+.hud{position:absolute;inset:12px 16px auto;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;font-weight:800}
+.hud div{display:flex;flex-direction:column}
+.hud small{font-weight:500;color:var(--mute);font-size:13px}
+.hud b{font-size:34px;line-height:1}
+.hud .r{text-align:right}
+#combo{color:var(--sun)}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:rgba(14,42,47,.88)}
+.ov.hide{display:none}
+h1{font-size:clamp(44px,12vw,72px);margin:0;line-height:.95;font-weight:800;letter-spacing:-.02em}
+p{margin:0;color:var(--mute);max-width:30ch;font-size:17px;line-height:1.4}
+button{font:inherit;font-weight:800;font-size:20px;background:var(--coral);color:var(--ink);border:0;border-radius:999px;padding:14px 38px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+button:active{transform:scale(.96)}
+#final{font-size:64px;font-weight:800;color:var(--sun);line-height:1}
+.lv{display:flex;gap:8px}
+.lv button{font-size:16px;padding:10px 18px;background:rgba(243,239,224,.12)}
+.lv button.on{background:var(--sun);color:#0e2a2f}
+.ghost{background:none;color:var(--mute);font-size:16px;padding:8px 16px;text-decoration:underline}
+.ver{color:var(--mute);font-size:14px;opacity:.7}
+#mute{position:absolute;right:14px;bottom:14px;padding:8px 12px;font-size:20px;background:rgba(243,239,224,.12);border-radius:14px;line-height:1}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="c" aria-label="Game area"></canvas>
+  <div class="hud">
+    <div><small>Score</small><b id="score">0</b></div>
+    <div style="align-items:center"><small>Combo</small><b id="combo">x1</b></div>
+    <div class="r"><small>Time</small><b id="time">30</b></div>
+  </div>
+  <div class="ov" id="start">
+    <h1>Bullseye<br>Rush</h1>
+    <small class="ver">v1.2</small>
+    <p>Hit targets before they shrink away. Center shots score more. Miss and your combo resets.</p>
+    <div class="lv" role="group" aria-label="Difficulty">
+      <button data-l="easy">Easy</button><button data-l="normal" class="on">Normal</button><button data-l="hard">Hard</button>
+    </div>
+    <button id="go">Play</button>
+    <p id="best1"></p>
+  </div>
+  <div class="ov hide" id="end">
+    <p>Final score</p>
+    <div id="final">0</div>
+    <p id="best2"></p>
+    <button id="again">Play again</button>
+    <button id="menu" class="ghost">Change difficulty</button>
+  </div>
+  <button id="mute" aria-label="Toggle sound">🔊</button>
+</div>
+<script>
+(function(){
+var cv=document.getElementById('c'),ctx=cv.getContext('2d');
+var $=function(i){return document.getElementById(i)};
+var W,H,DPR,state='ready',score=0,combo=0,left=30,last=0,spawnT=0,targets=[],fx=[],flash=0,best=0,streak=0;
+var LV={easy:{n:'Easy',life:1.3,size:1.25,gap:1.2,max:3,pts:1},normal:{n:'Normal',life:1,size:1,gap:1,max:4,pts:1},hard:{n:'Hard',life:.7,size:.75,gap:.8,max:5,pts:1.5}},level='normal';
+function loadBest(){best=0;try{best=parseInt(localStorage.getItem('bullseye-best-'+level))||0}catch(e){}}
+loadBest();
+function showBest(){var t=best?'Best ('+LV[level].n+'): '+best:'';$('best1').textContent=t;$('best2').textContent=t}
+showBest();
+var ac=null,muted=false;
+function unlock(){try{if(!ac){var A=window.AudioContext||window.webkitAudioContext;ac=new A()}if(ac.state==='suspended')ac.resume()}catch(e){}}
+function tone(f,d,type,v,slide){if(muted||!ac)return;try{var o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+d);g.gain.setValueAtTime(v||.15,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
+function sfx(k,m){
+  if(k==='hit')tone(520+m*70,.12,'triangle',.2,900+m*90);
+  else if(k==='bull'){tone(880,.1,'square',.08);setTimeout(function(){tone(1320,.18,'square',.08)},80)}
+  else if(k==='miss')tone(170,.2,'sawtooth',.1,80);
+  else if(k==='end'){tone(523,.15,'triangle',.2);setTimeout(function(){tone(392,.15,'triangle',.2)},150);setTimeout(function(){tone(262,.4,'triangle',.2)},300)}
+}
+function resize(){DPR=Math.min(window.devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}
+window.addEventListener('resize',resize);resize();
+function mult(){return Math.min(1+Math.floor(combo/4),6)}
+function spawn(){
+  var L=LV[level],base=Math.min(W,H)*0.085*L.size,r=base*(0.8+Math.random()*0.7),pad=r+8,top=80;
+  var p=1-left/30,life=(1.7-p*0.8)*L.life;
+  targets.push({x:pad+Math.random()*(W-2*pad),y:top+pad+Math.random()*(H-top-2*pad-10),r:r,age:0,life:life});
+}
+function cur(t){return t.r*(1-0.55*(t.age/t.life))}
+function burst(x,y,col,n){for(var i=0;i<n;i++){var a=Math.random()*6.28,s=60+Math.random()*160;fx.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0,l:.5,c:col})}}
+function pop(x,y,txt,col){fx.push({x:x,y:y,vx:0,vy:-50,t:0,l:.8,txt:txt,c:col})}
+function hit(x,y){
+  if(state!=='play')return;
+  for(var i=targets.length-1;i>=0;i--){
+    var t=targets[i],d=Math.hypot(x-t.x,y-t.y)/cur(t);
+    if(d<=1.15){
+      var pts=d<0.22?30:d<0.6?20:10;
+      combo++;var m=mult(),gain=Math.round(pts*m*LV[level].pts);score+=gain;sfx(d<0.22?'bull':'hit',m);
+      burst(t.x,t.y,d<0.22?'#ffd23f':'#f3efe0',d<0.22?16:9);
+      pop(t.x,t.y-cur(t),(d<0.22?'Bullseye +':'+')+gain,d<0.22?'#ffd23f':'#f3efe0');
+      targets.splice(i,1);hud();return;
+    }
+  }
+  combo=0;flash=.25;sfx('miss');pop(x,y,'Miss','#ff5a4e');hud();
+}
+function hud(){$('score').textContent=score;$('combo').textContent='x'+mult();$('time').textContent=Math.ceil(left)}
+function start(){unlock();score=0;combo=0;left=30;targets=[];fx=[];spawnT=0;state='play';$('start').classList.add('hide');$('end').classList.add('hide');last=performance.now();hud();requestAnimationFrame(loop)}
+function finish(){
+  state='over';sfx('end');$('final').textContent=score;
+  if(score>best){best=score;try{localStorage.setItem('bullseye-best-'+level,String(best))}catch(e){}}
+  showBest();$('end').classList.remove('hide');
+}
+function loop(now){
+  if(state!=='play'){draw();return}
+  var dt=Math.min((now-last)/1000,.05);last=now;
+  left-=dt;spawnT-=dt;
+  if(left<=0){left=0;hud();finish();draw();return}
+  var p=1-left/30;
+  if(spawnT<=0&&targets.length<LV[level].max){spawn();spawnT=(0.75-p*0.4)*LV[level].gap}
+  for(var i=targets.length-1;i>=0;i--){var t=targets[i];t.age+=dt;if(t.age>=t.life){targets.splice(i,1);if(combo){combo=0;hud()}}}
+  for(var j=fx.length-1;j>=0;j--){var f=fx[j];f.t+=dt;f.x+=f.vx*dt;f.y+=f.vy*dt;if(f.t>=f.l)fx.splice(j,1)}
+  if(flash>0)flash-=dt;
+  $('time').textContent=Math.ceil(left);
+  draw();requestAnimationFrame(loop);
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  if(flash>0){ctx.fillStyle='rgba(255,90,78,'+(flash*0.5)+')';ctx.fillRect(0,0,W,H)}
+  targets.forEach(function(t){
+    var r=cur(t),cols=['#f3efe0','#ff5a4e','#f3efe0','#ff5a4e','#ffd23f'],sz=[1,.8,.6,.4,.2];
+    for(var k=0;k<5;k++){ctx.beginPath();ctx.arc(t.x,t.y,r*sz[k],0,6.283);ctx.fillStyle=cols[k];ctx.fill()}
+  });
+  fx.forEach(function(f){
+    var a=1-f.t/f.l;ctx.globalAlpha=a;
+    if(f.txt){ctx.fillStyle=f.c;ctx.font='800 20px "Bricolage Grotesque","Trebuchet MS",sans-serif';ctx.textAlign='center';ctx.fillText(f.txt,f.x,f.y)}
+    else{ctx.fillStyle=f.c;ctx.beginPath();ctx.arc(f.x,f.y,4,0,6.283);ctx.fill()}
+    ctx.globalAlpha=1;
+  });
+}
+cv.addEventListener('pointerdown',function(e){var b=cv.getBoundingClientRect();hit(e.clientX-b.left,e.clientY-b.top)});
+$('go').addEventListener('click',start);
+$('mute').addEventListener('click',function(){muted=!muted;this.textContent=muted?'🔇':'🔊';unlock()});
+$('again').addEventListener('click',start);
+$('menu').addEventListener('click',function(){$('end').classList.add('hide');$('start').classList.remove('hide')});
+var lvb=document.querySelectorAll('.lv button');
+lvb.forEach(function(b){b.addEventListener('click',function(){level=b.dataset.l;lvb.forEach(function(x){x.classList.toggle('on',x===b)});loadBest();showBest()})});
+})();
+</script>
+</body>
+</html>
