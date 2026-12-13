@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Bullseye Rush v1.2</title>
+<title>Bullseye Rush v1.3</title>
 <meta name="claude:search" content="A fast 30-second target-shooting arcade game with Easy, Normal and Hard levels. Tap or click shrinking targets, hit the center for bonus points and build combos. Looks like a dark teal shooting gallery. Similar to aim trainers and whack-a-mole style games.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -32,6 +32,10 @@ button:active{transform:scale(.96)}
 .ver{color:var(--mute);font-size:14px;opacity:.7}
 #mute{position:absolute;right:14px;bottom:14px;padding:8px 12px;font-size:20px;background:rgba(243,239,224,.12);border-radius:14px;line-height:1}
 </style>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0e2a2f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="./icon-192.svg" type="image/svg+xml">
 </head>
 <body>
 <div id="app">
@@ -43,13 +47,13 @@ button:active{transform:scale(.96)}
   </div>
   <div class="ov" id="start">
     <h1>Bullseye<br>Rush</h1>
-    <small class="ver">v1.2</small>
+    <small class="ver">v1.3</small>
     <p>Hit targets before they shrink away. Center shots score more. Miss and your combo resets.</p>
     <div class="lv" role="group" aria-label="Difficulty">
       <button data-l="easy">Easy</button><button data-l="normal" class="on">Normal</button><button data-l="hard">Hard</button>
     </div>
     <button id="go">Play</button>
-    <p id="best1"></p>
+    <p id="best1"></p><small id="offline-status" class="ver" role="status"></small>
   </div>
   <div class="ov hide" id="end">
     <p>Final score</p>
@@ -146,6 +150,16 @@ $('menu').addEventListener('click',function(){$('end').classList.add('hide');$('
 var lvb=document.querySelectorAll('.lv button');
 lvb.forEach(function(b){b.addEventListener('click',function(){level=b.dataset.l;lvb.forEach(function(x){x.classList.toggle('on',x===b)});loadBest();showBest()})});
 })();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  const status = document.getElementById('offline-status');
+  status.textContent = 'Preparing offline play…';
+  navigator.serviceWorker.register('./sw.js').then(reg => {
+    navigator.serviceWorker.ready.then(() => { status.textContent = 'Offline play ready'; });
+    reg.update().catch(() => {});
+  }).catch(() => { status.textContent = 'Offline setup unavailable'; });
+}
 </script>
 </body>
 </html>
